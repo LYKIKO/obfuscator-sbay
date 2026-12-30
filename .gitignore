@@ -1,0 +1,16 @@
+# Local dependencies and generated files
+/node_modules/
+/outputs/
+/Obfuscator.exe
+*.bak
+*.log
+*.tmp
+
+# Local development settings
+.env
+.env.*
+!.env.example
+.vs/
+Thumbs.db
+Desktop.ini
+.DS_Store

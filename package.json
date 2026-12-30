@@ -1,0 +1,14 @@
+{
+  "name": "js-obfuscator-gui",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "run.bat",
+    "web": "node server.js",
+    "build": "build.bat"
+  },
+  "dependencies": {
+    "css-tree": "^3.2.1",
+    "javascript-obfuscator": "^4.1.1"
+  }
+}

@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JS &amp; CSS Obfuscator</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f6;--panel:#fff;--ink:#17203a;--line:#c6cede;--accent:#3346d3}
+@media(prefers-color-scheme:dark){:root{--bg:#141a2b;--panel:#1d2540;--ink:#e6eaf6;--line:#374264;--accent:#8c9cff}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:24px;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+h1{margin:0 0 16px;font-size:24px}
+.tabs{display:flex;gap:8px;margin-bottom:16px}
+.tab{padding:8px 16px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit}
+.tab.active{border-color:var(--accent);color:var(--accent);font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}
+fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;width:100%;margin:0;padding:0;border:0}
+fieldset label{cursor:pointer}
+fieldset input{position:absolute;opacity:0}
+fieldset span{display:block;height:100%;padding:12px;background:var(--panel);border:2px solid var(--line);border-radius:6px}
+fieldset input:checked+span{border-color:var(--accent);box-shadow:inset 0 5px var(--accent)}
+fieldset input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+fieldset em{margin-left:8px;font-size:12px;font-style:normal;font-weight:700;color:var(--accent)}
+fieldset small{display:block;min-height:4.5em;margin-top:4px;font-size:13px}
+dl{display:grid;grid-template-columns:auto auto;gap:2px 8px;margin:8px 0 0;font-size:13px}
+dd{margin:0;text-align:right;font-weight:700}
+button,select{font:inherit;padding:8px 14px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--ink);cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+#run{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:700}
+.panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+textarea{width:100%;height:60vh;padding:12px;font:13px/1.5 Consolas,monospace;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px;resize:vertical}
+#info,#status{margin:8px 0 0}
+.folderbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:4px}
+.hint{font-size:13px;opacity:.75;margin:0 0 12px}
+#folderEmpty{opacity:.75;margin:8px 0}
+#folderPreview{max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:4px;padding:0 10px;background:var(--panel)}
+table.filelist{width:100%;border-collapse:collapse;font-size:13px}
+table.filelist th,table.filelist td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.filelist td:nth-child(2){white-space:normal;word-break:break-all}
+table.filelist tr.skip{opacity:.5}
+table.filelist thead th{position:sticky;top:0;background:var(--panel)}
+#folderSummary{margin:10px 0;font-weight:700}
+</style>
+</head>
+<body>
+<h1>JS &amp; CSS Obfuscator</h1>
+<div class="tabs" role="tablist">
+  <button type="button" class="tab active" data-mode="single">Single file</button>
+  <button type="button" class="tab" data-mode="folder">Folder</button>
+</div>
+<div class="bar">
+  <select id="language" aria-label="Source language">
+    <option value="js">JavaScript</option>
+    <option value="css">CSS</option>
+  </select>
+  <span id="cssHint" class="hint" hidden>CSS is minified with original selectors.</span>
+  <fieldset id="levels" aria-label="Obfuscation level">
+    <label><input type="radio" name="level" value="low"><span>
+      <b>Low</b><small>Renames variables and hides some strings.</small>
+      <dl><dt>Protection</dt><dd>Low</dd><dt>Performance</dt><dd>High</dd><dt>File size</dt><dd>Small</dd><dt>Anti-debug</dt><dd>Off</dd></dl>
+    </span></label>
+    <label><input type="radio" name="level" value="recommended" checked><span>
+      <b>Recommended</b><em>Best balance</em><small>Renames, encodes and splits strings, hides object keys and numbers.</small>
+      <dl><dt>Protection</dt><dd>Good</dd><dt>Performance</dt><dd>High</dd><dt>File size</dt><dd>Medium</dd><dt>Anti-debug</dt><dd>Off</dd></dl>
+    </span></label>
+    <label><input type="radio" name="level" value="medium"><span>
+      <b>Medium</b><small>Adds some control-flow scrambling.</small>
+      <dl><dt>Protection</dt><dd>Good</dd><dt>Performance</dt><dd>Medium</dd><dt>File size</dt><dd>Medium</dd><dt>Anti-debug</dt><dd>Off</dd></dl>
+    </span></label>
+    <label><input type="radio" name="level" value="high"><span>
+      <b>High</b><small>RC4 strings, heavy control-flow scrambling, dead code.</small>
+      <dl><dt>Protection</dt><dd>High</dd><dt>Performance</dt><dd>Low</dd><dt>File size</dt><dd>Large</dd><dt>Anti-debug</dt><dd>Off</dd></dl>
+    </span></label>
+    <label><input type="radio" name="level" value="extreme"><span>
+      <b>Extreme</b><small>Everything in High, pushed further, plus self-defending.</small>
+      <dl><dt>Protection</dt><dd>Highest</dd><dt>Performance</dt><dd>Very low</dd><dt>File size</dt><dd>Very large</dd><dt>Anti-debug</dt><dd>On</dd></dl>
+    </span></label>
+  </fieldset>
+  <select id="target" aria-label="Target">
+    <option value="browser">Browser code</option>
+    <option value="node">Node.js code</option>
+  </select>
+  <button id="run">Obfuscate</button>
+</div>
+
+<div id="singleMode">
+  <div class="panes">
+    <section>
+      <p><input type="file" id="file" accept=".js,.cjs,.css"></p>
+      <textarea id="input" spellcheck="false" placeholder="Paste JavaScript or choose a file" aria-label="Source code"></textarea>
+    </section>
+    <section>
+      <p><button id="copy">Copy</button> <button id="save">Download</button></p>
+      <textarea id="output" readonly spellcheck="false" placeholder="Obfuscated code appears here" aria-label="Obfuscated code"></textarea>
+    </section>
+  </div>
+</div>
+
+<div id="folderMode" hidden>
+  <div class="folderbar">
+    <label><input type="checkbox" id="enableJS" checked> JavaScript</label>
+    <label><input type="checkbox" id="enableCSS" checked> CSS</label>
+    <button type="button" id="pickFolder">Select folder…</button>
+    <input type="file" id="folderInput" webkitdirectory multiple hidden>
+    <span id="folderName"></span>
+    <button type="button" id="pickOutput">Select output folder…</button>
+    <span id="outputName"></span>
+    <button type="button" id="downloadAll" hidden>Download all obfuscated</button>
+  </div>
+  <p class="hint">Scans subfolders for .js, .cjs and .css files. Level and target apply only to JavaScript. Skips node_modules, .git, .obf.js, .obf.css and files over 5 MB. Obfuscate all saves original filenames and folders under <code>outputs/</code> in this project. Matching files are replaced. Select an output folder to save elsewhere.</p>
+  <p id="folderEmpty" hidden>No <code>.js</code>, <code>.cjs</code> or <code>.css</code> files were found in that folder.</p>
+  <div id="folderPreview" hidden>
+    <table class="filelist">
+      <thead>
+        <tr>
+          <th><input type="checkbox" id="selAll" checked aria-label="Select all"></th>
+          <th>File</th>
+          <th>Size</th>
+          <th>Status</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="filelistBody"></tbody>
+    </table>
+  </div>
+  <p id="folderSummary"></p>
+</div>
+
+<p id="status" role="status"></p>
+<script>
+const $ = id => document.getElementById(id);
+let name = 'code.js';
+let mode = 'single';
+let folderFiles = [], scanned = [];
+let outputDirHandle = null;
+let outputDirName = '';
+const MAX = 5 * 1024 * 1024;
+const supportsFSAccess = typeof window.showDirectoryPicker === 'function';
+const level = () => document.querySelector('[name=level]:checked').value;
+const kb = s => (typeof s === 'number' ? s / 1024 : new Blob([s]).size / 1024).toFixed(1) + ' KB';
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function outName(relPath) {
+  return relPath.split('/').pop().replace(/\.(c?js|css)$/i, '.obf.$1');
+}
+
+function downloadBlob(text, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: /\.css$/i.test(filename) ? 'text/css' : 'text/javascript' }));
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+async function obfuscateOne(code, lvl, target, relativePath, language = 'js') {
+  const res = await fetch('/obfuscate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, level: lvl, target, relativePath, language })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+async function ensureWritePermission(handle) {
+  const opts = { mode: 'readwrite' };
+  if ((await handle.queryPermission(opts)) === 'granted') return true;
+  if ((await handle.requestPermission(opts)) === 'granted') return true;
+  return false;
+}
+
+async function writeFileToDir(rootHandle, relPath, content) {
+  const parts = relPath.split('/').filter(Boolean);
+  const fileName = parts.pop();
+  let dir = rootHandle;
+  for (const part of parts) {
+    dir = await dir.getDirectoryHandle(part, { create: true });
+  }
+  const fileHandle = await dir.getFileHandle(fileName, { create: true });
+  const writable = await fileHandle.createWritable();
+  await writable.write(content);
+  await writable.close();
+}
+
+function updateLanguage() {
+  const css = mode === 'single' && $('language').value === 'css';
+  $('language').hidden = mode === 'folder';
+  $('levels').hidden = $('target').hidden = css;
+  $('cssHint').hidden = !css && mode !== 'folder';
+  $('input').placeholder = css ? 'Paste CSS or choose a file' : 'Paste JavaScript or choose a file';
+}
+
+$('language').onchange = () => {
+  name = 'code.' + $('language').value;
+  $('output').value = '';
+  $('file').value = '';
+  updateLanguage();
+};
+
+// ---- Tabs ----
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    mode = btn.dataset.mode;
+    updateLanguage();
+    $('singleMode').hidden = mode !== 'single';
+    $('folderMode').hidden = mode !== 'folder';
+    $('run').textContent = mode === 'folder' ? 'Obfuscate all' : 'Obfuscate';
+    $('status').textContent = '';
+  };
+});
+
+// ---- Single file mode ----
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  name = f.name;
+  $('language').value = /\.css$/i.test(name) ? 'css' : 'js';
+  $('output').value = '';
+  updateLanguage();
+  $('input').value = await f.text();
+};
+
+async function runSingle() {
+  $('run').disabled = true;
+  $('output').value = '';
+  $('status').textContent = 'Obfuscating…';
+  try {
+    const data = await obfuscateOne($('input').value, level(), $('target').value, undefined, $('language').value);
+    $('output').value = data.code;
+    $('status').textContent = `Done in ${data.ms} ms. ${kb($('input').value)} to ${kb(data.code)}.`;
+  } catch (e) {
+    $('status').textContent = 'Could not obfuscate: ' + e.message;
+  }
+  $('run').disabled = false;
+}
+
+$('copy').onclick = async () => {
+  if (!$('output').value) return;
+  await navigator.clipboard.writeText($('output').value);
+  $('status').textContent = 'Copied.';
+};
+
+$('save').onclick = () => {
+  if (!$('output').value) return;
+  downloadBlob($('output').value, outName(name));
+};
+
+// ---- Folder mode ----
+if (!supportsFSAccess) {
+  $('pickOutput').hidden = true;
+
+}
+
+$('pickFolder').onclick = () => $('folderInput').click();
+
+$('pickOutput').onclick = async () => {
+  try {
+    const handle = await window.showDirectoryPicker({ id: 'obf-output', mode: 'readwrite' });
+    outputDirHandle = handle;
+    outputDirName = handle.name;
+    $('outputName').textContent = `Output: ${outputDirName}`;
+  } catch (e) {
+    if (e.name !== 'AbortError') {
+      $('status').textContent = 'Could not open output folder: ' + e.message;
+    }
+  }
+};
+
+$('folderInput').onchange = e => {
+  const all = Array.from(e.target.files);
+  const root = all[0] ? (all[0].webkitRelativePath || all[0].name).split('/')[0] : '';
+  $('folderName').textContent = root ? `Folder: ${root}` : '';
+
+  if (!outputDirHandle) $('outputName').textContent = 'Output: outputs/' + root + '/';
+  $('selAll').checked = true;
+  e.target.value = '';
+  scanned = all
+    .filter(f => /\.(js|cjs|css)$/i.test(f.name))
+    .map(f => {
+      const rel = f.webkitRelativePath || f.name;
+      let skip = false, reason = '';
+      if (/(^|\/)node_modules\//i.test(rel)) { skip = true; reason = 'inside node_modules'; }
+      else if (/(^|\/)\.git\//.test(rel)) { skip = true; reason = 'inside .git'; }
+      else if (/\.obf\.(c?js|css)$/i.test(rel)) { skip = true; reason = 'already obfuscated'; }
+      else if (f.size > MAX) { skip = true; reason = 'larger than 5 MB'; }
+      return { file: f, relPath: rel, size: f.size, skip, skipReason: reason, include: !skip, status: 'pending', message: '', output: null };
+    });
+
+  filterFiles();
+};
+
+function filterFiles() {
+  folderFiles = scanned.filter(f => /\.css$/i.test(f.relPath) ? $('enableCSS').checked : $('enableJS').checked);
+  $('selAll').checked = folderFiles.every(f => f.skip || f.include);
+  $('downloadAll').hidden = true;
+  $('folderEmpty').textContent = 'No files match the enabled types.';
+  renderFolderList();
+}
+$('enableJS').onchange = $('enableCSS').onchange = filterFiles;
+
+$('selAll').onchange = e => {
+  const checked = e.target.checked;
+  folderFiles.forEach(f => { if (!f.skip) f.include = checked; });
+  renderFolderList();
+};
+
+function statusLabel(f) {
+  if (f.skip) return `Skipped — ${f.skipReason}`;
+  if (f.status === 'running') return 'Obfuscating…';
+  if (f.status === 'done') return `Done (${f.message} ms)`;
+  if (f.status === 'error') return `Error: ${f.message}`;
+  return 'Pending';
+}
+
+function renderFolderList() {
+  if (!folderFiles.length) {
+    $('folderPreview').hidden = true;
+    $('folderEmpty').hidden = false;
+    $('folderSummary').textContent = '';
+    return;
+  }
+  $('folderPreview').hidden = false;
+  $('folderEmpty').hidden = true;
+
+  $('filelistBody').innerHTML = folderFiles.map((f, i) => `
+    <tr class="${f.skip ? 'skip' : ''}">
+      <td><input type="checkbox" class="rowchk" data-idx="${i}" ${f.include ? 'checked' : ''} ${f.skip ? 'disabled' : ''}></td>
+      <td>${escapeHtml(f.relPath)}</td>
+      <td>${kb(f.size)}</td>
+      <td class="st">${escapeHtml(statusLabel(f))}</td>
+      <td class="dl">${f.status === 'done' ? `<button type="button" class="dl-btn" data-idx="${i}">Download</button>` : ''}</td>
+    </tr>
+  `).join('');
+
+  updateFolderSummary();
+}
+
+function updateFolderSummary() {
+  const eligible = folderFiles.filter(f => !f.skip);
+  const selected = eligible.filter(f => f.include);
+  const skipped = folderFiles.length - eligible.length;
+  $('folderSummary').textContent = `${selected.length} of ${eligible.length} file(s) selected`
+    + (skipped ? ` (${skipped} skipped)` : '');
+}
+
+$('filelistBody').addEventListener('change', e => {
+  if (!e.target.classList.contains('rowchk')) return;
+  folderFiles[e.target.dataset.idx].include = e.target.checked;
+  updateFolderSummary();
+});
+
+$('filelistBody').addEventListener('click', e => {
+  if (!e.target.classList.contains('dl-btn')) return;
+  const f = folderFiles[e.target.dataset.idx];
+  downloadBlob(f.output, outName(f.relPath));
+});
+
+async function runFolderBatch() {
+  const targets = folderFiles.filter(f => !f.skip && f.include);
+  if (!targets.length) {
+    $('status').textContent = 'Select at least one file.';
+    return;
+  }
+  const destination = outputDirHandle;
+  if (destination && !await ensureWritePermission(destination).catch(() => false)) {
+    $('status').textContent = 'Write permission required for the chosen output folder.';
+    return;
+  }
+  const controls = [$('run'), $('pickFolder'), $('pickOutput'), $('selAll'), $('enableJS'), $('enableCSS')];
+  controls.forEach(control => control.disabled = true);
+  const preset = level(), target = $('target').value;
+  $('downloadAll').hidden = true;
+  $('status').textContent = '';
+  let ok = 0, fail = 0;
+
+  for (const f of targets) {
+    f.status = 'running';
+    renderFolderList();
+    try {
+      const code = await f.file.text();
+      const data = await obfuscateOne(code, preset, target, destination ? undefined : f.relPath,
+        /\.css$/i.test(f.relPath) ? 'css' : 'js');
+      if (destination) await writeFileToDir(destination, f.relPath, data.code);
+      else if (!data.saved) throw new Error('Restart the local server to enable saving.');
+      f.output = data.code;
+      f.status = 'done';
+      f.message = data.ms;
+      ok++;
+    } catch (e) {
+      f.status = 'error';
+      f.message = e.message;
+      fail++;
+    }
+    renderFolderList();
+  }
+
+  controls.forEach(control => control.disabled = false);
+  $('folderSummary').textContent = `${ok} saved, ${fail} failed. ${$('outputName').textContent}`;
+  $('downloadAll').hidden = ok === 0;
+}
+
+$('downloadAll').onclick = async () => {
+  const done = folderFiles.filter(f => f.status === 'done');
+  for (const f of done) {
+    downloadBlob(f.output, outName(f.relPath));
+    await new Promise(r => setTimeout(r, 150));
+  }
+};
+
+$('run').onclick = () => mode === 'folder' ? runFolderBatch() : runSingle();
+</script>
+</body>
+</html>
