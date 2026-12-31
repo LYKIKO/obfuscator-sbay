@@ -8,7 +8,7 @@ A Windows desktop app for obfuscating JavaScript and minifying CSS. Process a si
 2. Download the repository as a ZIP and extract it to a writable folder on 64-bit Windows.
 3. Double-click `run.bat` in the extracted folder.
 
-On first launch, the script downloads dependencies with npm and builds `Obfuscator.exe` using the .NET Framework 4.x C# compiler. The first install needs an internet connection.
+On first launch, the script downloads dependencies with npm and builds `Obfuscator.exe` using the .NET Framework 4.x C# compiler. The first install needs an internet connection. On later launches, `run.bat` checks that both processing engines load, repairs missing or broken dependencies, and rebuilds the app if `Desktop.cs` has changed.
 
 Keep the executable with the project files. The app uses Node.js, `worker.cjs`, and the installed dependencies at runtime.
 
@@ -62,6 +62,7 @@ The desktop interface uses Windows Forms. The processing engine uses [javascript
 
 ## Troubleshooting
 
+- **The pipe has been ended** or **Cannot find module**. Close the app and double-click `run.bat` in the project folder. Keep `worker.cjs`, `server.js`, and `levels.js` beside the executable. If installation fails, check the error in the command window.
 - **Windows cannot find Node.js or npm.** Install Node.js with npm, reopen your terminal, and check `node --version` and `npm --version`.
 - **The build cannot find the C# compiler.** Check that `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` exists. This is the compiler path used by `build.bat`.
 - **No files appear.** Check the enabled file types, file extensions, and size limit. Select a source folder outside `outputs`.

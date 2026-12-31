@@ -361,6 +361,17 @@ class Desktop : Form {
         }
     }
     void SetBusy(bool value){busy=value; progress.Visible=value; settings.Enabled=tabs.Enabled=!value; run.Enabled=!value && (tabs.SelectedIndex!=0||enableJS.Checked||enableCSS.Checked);}
+    static async Task<string> WorkerError(Process proc,Task<string> errors){
+        // A broken pipe may be reported before Node finishes writing its diagnostic.
+        if(await Task.WhenAny(errors,Task.Delay(2000))!=errors)
+            return "Lost connection to the Node.js worker. Restart the app with run.bat.";
+        var lines=(await errors).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+        var reason=lines.FirstOrDefault(s=>s.Contains("Error: ") || s.Contains("FATAL ERROR: ")) ?? lines.FirstOrDefault();
+        if(reason!=null && reason.Contains("Cannot find module"))
+            return reason+". Close the app and open run.bat to repair dependencies.";
+        var exit=proc.HasExited?" (exit code "+proc.ExitCode+")":"";
+        return "Node.js worker stopped"+exit+". "+(reason ?? "Restart the app with run.bat.");
+    }
     async Task RunJobs(){
         bool batch=tabs.SelectedIndex==0;
         var rows=files.CheckedItems.Cast<ListViewItem>().Where(Included).ToArray();
@@ -373,44 +384,66 @@ class Desktop : Form {
         progress.Value=0; progress.Maximum=batch?rows.Length:1;
         info.Text="Starting obfuscator...";
         try {
-            var start=new ProcessStartInfo("node.exe","worker.cjs") {
+            if(!File.Exists(Path.Combine(Home,"worker.cjs")))
+                throw new FileNotFoundException("Keep Obfuscator.exe in the project folder beside worker.cjs.");
+            var start=new ProcessStartInfo("node.exe","worker.cjs --ready") {
                 WorkingDirectory=Home, UseShellExecute=false, CreateNoWindow=true,
                 RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true,
                 StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
             };
             using(var proc=Process.Start(start)){
                 var errors=proc.StandardError.ReadToEndAsync();
-                using(var writer=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false))){
-                    writer.AutoFlush=true;
-                    int failed=0;
-                    for(int i=0;i<progress.Maximum;i++){
-                        var row=batch?rows[i]:null;
-                        object job;
-                        if(batch){
-                            row.EnsureVisible(); row.SubItems[2].Text="Processing...";
-                            info.Text=(i+1)+" / "+rows.Length+"    "+row.Text;
-                            job=new {source=(string)row.Tag,relativePath=row.Text,root,level=(string)level.SelectedItem,target=(string)target.SelectedItem};
-                        }else{
-                            output.Clear();
-                            job=new {code=input.Text,language=(string)language.SelectedItem,level=(string)level.SelectedItem,target=(string)target.SelectedItem};
+                ListViewItem row=null;
+                try {
+                    using(var writer=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false))){
+                        var startup=proc.StandardOutput.ReadLineAsync();
+                        if(await Task.WhenAny(startup,Task.Delay(30000))!=startup)
+                            throw new TimeoutException("Worker startup timed out. Check that worker.cjs is up to date.");
+                        var ready=await startup;
+                        if(ready==null) throw new EndOfStreamException();
+                        if(ready!="ready") throw new InvalidDataException("Unexpected response from worker.cjs. Check the project files.");
+                        writer.AutoFlush=true;
+                        int failed=0;
+                        for(int i=0;i<progress.Maximum;i++){
+                            row=batch?rows[i]:null;
+                            object job;
+                            if(batch){
+                                row.EnsureVisible(); row.SubItems[2].Text="Processing...";
+                                info.Text=(i+1)+" / "+rows.Length+"    "+row.Text;
+                                job=new {source=(string)row.Tag,relativePath=row.Text,root,level=(string)level.SelectedItem,target=(string)target.SelectedItem};
+                            }else{
+                                output.Clear();
+                                job=new {code=input.Text,language=(string)language.SelectedItem,level=(string)level.SelectedItem,target=(string)target.SelectedItem};
+                            }
+                            await writer.WriteLineAsync(json.Serialize(job));
+                            string line=await proc.StandardOutput.ReadLineAsync();
+                            if(line==null) throw new EndOfStreamException();
+                            var response=json.Deserialize<Dictionary<string,string>>(line);
+                            bool error=response.ContainsKey("error");
+                            string text=response[error?"error":"result"];
+                            if(error) failed++;
+                            if(batch){
+                                row.SubItems[2].Text=row.ToolTipText=text;
+                                row.ForeColor=error?Color.Firebrick:Color.SeaGreen;
+                            }else if(error) info.Text=text;
+                            else { output.Text=text; info.Text="Done. Copy the result or save it to a file."; }
+                            progress.Value=i+1;
                         }
-                        await writer.WriteLineAsync(json.Serialize(job));
-                        string line=await proc.StandardOutput.ReadLineAsync();
-                        if(line==null) throw new Exception("Processing stopped. Check Node.js and run.bat. "+await errors);
-                        var response=json.Deserialize<Dictionary<string,string>>(line);
-                        bool error=response.ContainsKey("error");
-                        string text=response[error?"error":"result"];
-                        if(error) failed++;
-                        if(batch){
-                            row.SubItems[2].Text=row.ToolTipText=text;
-                            row.ForeColor=error?Color.Firebrick:Color.SeaGreen;
-                        }else if(error) info.Text=text;
-                        else { output.Text=text; info.Text="Done. Copy the result or save it to a file."; }
-                        progress.Value=i+1;
+                        if(batch) info.Text=(rows.Length-failed)+" saved, "+failed+" failed.   "+Path.Combine(root,Path.GetFileName(source));
                     }
-                    if(batch) info.Text=(rows.Length-failed)+" saved, "+failed+" failed.   "+Path.Combine(root,Path.GetFileName(source));
+                    return;
+                }catch(IOException){
+                    // Both an early EOF and a failed write can mean the worker exited.
+                }
+                info.Text=await WorkerError(proc,errors);
+                if(row!=null){
+                    row.SubItems[2].Text="Worker stopped";
+                    row.ToolTipText=info.Text;
+                    row.ForeColor=Color.Firebrick;
                 }
             }
+        }catch(System.ComponentModel.Win32Exception ex){
+            info.Text=ex.NativeErrorCode==2?"Node.js not found. Install Node.js LTS and start run.bat.":ex.Message;
         }catch(Exception ex){info.Text=ex.Message;}
         finally {SetBusy(false);}
     }
