@@ -22,6 +22,8 @@ class Desktop : Form {
     readonly Label info = new Label(), destination = new Label();
     readonly ProgressBar progress = new ProgressBar();
     readonly Button run = ActionButton("Obfuscate all");
+    readonly Button checkUpdate = ActionButton("Check for updates");
+    readonly WorkerRuntime runtime=WorkerRuntime.Create();
     readonly Panel settings = new Panel();
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     bool busy;
@@ -117,8 +119,13 @@ class Desktop : Form {
         folderTab.Quiet=singleTab.Quiet=true;folderTab.Font=singleTab.Font=strong;
         Place(header,folderTab,357,2,106,66);Place(header,singleTab,475,2,118,66);
         folderTab.Click+=delegate{Switch(0);};singleTab.Click+=delegate{Switch(1);};
-        var local=Caption(header,"Processed locally",812,16,160,36);
+        var local=Caption(header,"Processed locally",628,16,154,36);
         local.TextAlign=ContentAlignment.MiddleRight;local.Anchor=AnchorStyles.Top|R;
+        header.Resize+=delegate{local.Visible=header.Width>=980;};
+        Place(header,checkUpdate,802,16,170,36);
+        checkUpdate.Anchor=AnchorStyles.Top|R;
+        checkUpdate.Click+=async delegate{await CheckUpdate(true);};
+        Shown+=async delegate{await CheckUpdate(false);};
         Place(this,tabs,28,90,944,406,R|B);
         var folder=new Panel{BackColor=Color.White,Size=tabs.Size};
         var single=new Panel{BackColor=Color.White,Size=tabs.Size};
@@ -360,7 +367,35 @@ class Desktop : Form {
             catch(Exception ex){info.Text=ex.Message;}
         }
     }
-    void SetBusy(bool value){busy=value; progress.Visible=value; settings.Enabled=tabs.Enabled=!value; run.Enabled=!value && (tabs.SelectedIndex!=0||enableJS.Checked||enableCSS.Checked);}
+    void SetBusy(bool value){busy=value; progress.Visible=value; checkUpdate.Enabled=settings.Enabled=tabs.Enabled=!value; run.Enabled=!value && (tabs.SelectedIndex!=0||enableJS.Checked||enableCSS.Checked);}
+    async Task CheckUpdate(bool manual){
+        if(busy)return;
+        SetBusy(true);
+        progress.Style=ProgressBarStyle.Marquee;
+        try{
+            info.Text=await runtime.Check(manual,filesChanged=>MessageBox.Show(this,
+                "Install updated worker files from github.com/LYKIKO/obfuscator-sbay (main)?\n\n"+
+                filesChanged+"\n\nThe worker runs locally and can read your source files.",
+                "Update worker",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2
+            )==DialogResult.Yes,message=>info.Text=message);
+        }catch(Exception ex){
+            info.Text=(runtime.DirectoryPath==null?"Setup failed. ":"Update failed. Current worker kept. ")+ex.GetBaseException().Message;
+        }finally{
+            progress.Style=ProgressBarStyle.Blocks;
+            SetBusy(false);
+        }
+    }
+    static async Task<string> WorkerError(Process proc,Task<string> errors){
+        // A broken pipe may be reported before Node finishes writing its diagnostic.
+        if(await Task.WhenAny(errors,Task.Delay(2000))!=errors)
+            return "Lost connection to the Node.js worker. Click Check for updates to repair it.";
+        var lines=(await errors).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+        var reason=lines.FirstOrDefault(s=>s.Contains("Error: ") || s.Contains("FATAL ERROR: ")) ?? lines.FirstOrDefault();
+        if(reason!=null && reason.Contains("Cannot find module"))
+            return reason+". Click Check for updates to repair dependencies.";
+        var exit=proc.HasExited?" (exit code "+proc.ExitCode+")":"";
+        return "Node.js worker stopped"+exit+". "+(reason ?? "Click Check for updates to test the worker.");
+    }
     async Task RunJobs(){
         bool batch=tabs.SelectedIndex==0;
         var rows=files.CheckedItems.Cast<ListViewItem>().Where(Included).ToArray();
@@ -373,44 +408,66 @@ class Desktop : Form {
         progress.Value=0; progress.Maximum=batch?rows.Length:1;
         info.Text="Starting obfuscator...";
         try {
-            var start=new ProcessStartInfo("node.exe","worker.cjs") {
-                WorkingDirectory=Home, UseShellExecute=false, CreateNoWindow=true,
+            if(runtime.DirectoryPath==null || !File.Exists(Path.Combine(runtime.DirectoryPath,"worker.cjs")))
+                throw new FileNotFoundException("Worker unavailable. Click Check for updates to install or repair it.");
+            var start=new ProcessStartInfo(WorkerRuntime.FindNode(),"worker.cjs --ready") {
+                WorkingDirectory=runtime.DirectoryPath, UseShellExecute=false, CreateNoWindow=true,
                 RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true,
                 StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
             };
             using(var proc=Process.Start(start)){
                 var errors=proc.StandardError.ReadToEndAsync();
-                using(var writer=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false))){
-                    writer.AutoFlush=true;
-                    int failed=0;
-                    for(int i=0;i<progress.Maximum;i++){
-                        var row=batch?rows[i]:null;
-                        object job;
-                        if(batch){
-                            row.EnsureVisible(); row.SubItems[2].Text="Processing...";
-                            info.Text=(i+1)+" / "+rows.Length+"    "+row.Text;
-                            job=new {source=(string)row.Tag,relativePath=row.Text,root,level=(string)level.SelectedItem,target=(string)target.SelectedItem};
-                        }else{
-                            output.Clear();
-                            job=new {code=input.Text,language=(string)language.SelectedItem,level=(string)level.SelectedItem,target=(string)target.SelectedItem};
+                ListViewItem row=null;
+                try {
+                    using(var writer=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false))){
+                        var startup=proc.StandardOutput.ReadLineAsync();
+                        if(await Task.WhenAny(startup,Task.Delay(30000))!=startup)
+                            throw new TimeoutException("Worker startup timed out. Check that worker.cjs is up to date.");
+                        var ready=await startup;
+                        if(ready==null) throw new EndOfStreamException();
+                        if(ready!="ready") throw new InvalidDataException("Unexpected response from worker.cjs. Check the project files.");
+                        writer.AutoFlush=true;
+                        int failed=0;
+                        for(int i=0;i<progress.Maximum;i++){
+                            row=batch?rows[i]:null;
+                            object job;
+                            if(batch){
+                                row.EnsureVisible(); row.SubItems[2].Text="Processing...";
+                                info.Text=(i+1)+" / "+rows.Length+"    "+row.Text;
+                                job=new {source=(string)row.Tag,relativePath=row.Text,root,level=(string)level.SelectedItem,target=(string)target.SelectedItem};
+                            }else{
+                                output.Clear();
+                                job=new {code=input.Text,language=(string)language.SelectedItem,level=(string)level.SelectedItem,target=(string)target.SelectedItem};
+                            }
+                            await writer.WriteLineAsync(json.Serialize(job));
+                            string line=await proc.StandardOutput.ReadLineAsync();
+                            if(line==null) throw new EndOfStreamException();
+                            var response=json.Deserialize<Dictionary<string,string>>(line);
+                            bool error=response.ContainsKey("error");
+                            string text=response[error?"error":"result"];
+                            if(error) failed++;
+                            if(batch){
+                                row.SubItems[2].Text=row.ToolTipText=text;
+                                row.ForeColor=error?Color.Firebrick:Color.SeaGreen;
+                            }else if(error) info.Text=text;
+                            else { output.Text=text; info.Text="Done. Copy the result or save it to a file."; }
+                            progress.Value=i+1;
                         }
-                        await writer.WriteLineAsync(json.Serialize(job));
-                        string line=await proc.StandardOutput.ReadLineAsync();
-                        if(line==null) throw new Exception("Processing stopped. Check Node.js and run.bat. "+await errors);
-                        var response=json.Deserialize<Dictionary<string,string>>(line);
-                        bool error=response.ContainsKey("error");
-                        string text=response[error?"error":"result"];
-                        if(error) failed++;
-                        if(batch){
-                            row.SubItems[2].Text=row.ToolTipText=text;
-                            row.ForeColor=error?Color.Firebrick:Color.SeaGreen;
-                        }else if(error) info.Text=text;
-                        else { output.Text=text; info.Text="Done. Copy the result or save it to a file."; }
-                        progress.Value=i+1;
+                        if(batch) info.Text=(rows.Length-failed)+" saved, "+failed+" failed.   "+Path.Combine(root,Path.GetFileName(source));
                     }
-                    if(batch) info.Text=(rows.Length-failed)+" saved, "+failed+" failed.   "+Path.Combine(root,Path.GetFileName(source));
+                    return;
+                }catch(IOException){
+                    // Both an early EOF and a failed write can mean the worker exited.
+                }
+                info.Text=await WorkerError(proc,errors);
+                if(row!=null){
+                    row.SubItems[2].Text="Worker stopped";
+                    row.ToolTipText=info.Text;
+                    row.ForeColor=Color.Firebrick;
                 }
             }
+        }catch(System.ComponentModel.Win32Exception ex){
+            info.Text=ex.NativeErrorCode==2?"Node.js not found. Install Node.js LTS and reopen Obfuscator.":ex.Message;
         }catch(Exception ex){info.Text=ex.Message;}
         finally {SetBusy(false);}
     }

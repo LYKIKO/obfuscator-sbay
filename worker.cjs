@@ -13,3 +13,6 @@ lines.on('line', line => {
     console.log(JSON.stringify({ error: error.message }));
   }
 });
+
+// Desktop waits for dependencies and the input handler before sending source.
+if (process.argv.includes('--ready')) console.log('ready');
